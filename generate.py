@@ -144,9 +144,9 @@ def draw_page1_weather_clock(weather):
     draw.text((64, 750), f"目前 {curr_temp}°C", font=f_temp_big, fill=0)
     draw.text((520, 785), curr_desc, font=f_date, fill=40)
 
-    # 三日預報卡片 (今日、明日、後日)
+    # 三日預報卡片 (今天、明天、後天)
     daily = weather["daily"]
-    day_labels = ["今日", "明日", "後日"]
+    day_labels = ["今天", "明天", "後天"]
     card_w = (WIDTH - 128 - 40) // 3
     top_y = 920
     card_h = 410
