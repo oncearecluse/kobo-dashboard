@@ -1,0 +1,36 @@
+name: Update Kobo Dashboard
+
+on:
+  schedule:
+    # 每小時整點自動更新一次天氣 (UTC時間，對應台灣每小時整點)
+    - cron: '0 * * * *'
+  workflow_dispatch: # 允許你手動點擊按鈕立刻測試
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: pip install requests beautifulsoup4 pillow
+
+      - name: Run generator
+        run: python generate.py
+
+      - name: Commit and push images
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add page1_base.png page2_horoscope.png
+          git commit -m "Update dashboard images" || exit 0
+          git push
