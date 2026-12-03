@@ -1,5 +1,4 @@
 import os
-import re
 import requests
 from bs4 import BeautifulSoup
 from datetime import datetime, timezone, timedelta
@@ -12,7 +11,6 @@ WIDTH, HEIGHT = 1072, 1448
 TW_TZ = timezone(timedelta(hours=8))
 now = datetime.now(TW_TZ)
 
-# 下載開源繁體中文字型 (思源黑體 Noto Sans TC) 確保排版清晰
 FONT_REGULAR = "NotoSansTC-Regular.otf"
 FONT_BOLD = "NotoSansTC-Bold.otf"
 
@@ -36,8 +34,7 @@ def get_weather():
         "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max"
         "&timezone=Asia%2FTaipei&forecast_days=3"
     )
-    res = requests.get(url, timeout=15).json()
-    return res
+    return requests.get(url, timeout=15).json()
 
 def weather_code_to_text(code):
     mapping = {
@@ -60,30 +57,28 @@ def get_leo_horoscope():
 
     data = {
         "short_comment": "今日運勢平穩，保持自信與耐心。",
-        "lucky_color": "-",
         "lucky_num": "-",
+        "lucky_color": "-",
         "lucky_dir": "-",
-        "lucky_star": "-",
+        "lucky_time": "-",
         "overall": "",
         "love": "",
         "career": "",
         "wealth": ""
     }
 
-    # 擷取今日短評
     today_word = soup.select_one(".TODAY_WORD p")
     if today_word:
         data["short_comment"] = today_word.get_text(strip=True)
 
-    # 擷取開運小資訊
+    # 依實際網頁順序擷取：幸運數字、幸運顏色、開運方位、吉時
     lucky_boxes = soup.select(".TODAY_LUCKY .LUCKY")
     if len(lucky_boxes) >= 4:
-        data["lucky_color"] = lucky_boxes[0].find("h4").get_text(strip=True) if lucky_boxes[0].find("h4") else "-"
-        data["lucky_num"] = lucky_boxes[1].find("h4").get_text(strip=True) if lucky_boxes[1].find("h4") else "-"
+        data["lucky_num"] = lucky_boxes[0].find("h4").get_text(strip=True) if lucky_boxes[0].find("h4") else "-"
+        data["lucky_color"] = lucky_boxes[1].find("h4").get_text(strip=True) if lucky_boxes[1].find("h4") else "-"
         data["lucky_dir"] = lucky_boxes[2].find("h4").get_text(strip=True) if lucky_boxes[2].find("h4") else "-"
-        data["lucky_star"] = lucky_boxes[3].find("h4").get_text(strip=True) if lucky_boxes[3].find("h4") else "-"
+        data["lucky_time"] = lucky_boxes[3].find("h4").get_text(strip=True) if lucky_boxes[3].find("h4") else "-"
 
-    # 擷取四大運勢內容
     content_div = soup.select_one(".TODAY_CONTENT")
     if content_div:
         paragraphs = [p.get_text(strip=True) for p in content_div.find_all("p") if p.get_text(strip=True)]
@@ -94,7 +89,7 @@ def get_leo_horoscope():
                 data["love"] = f"{p}\n{paragraphs[i+1]}"
             elif "事業運勢" in p and i + 1 < len(paragraphs):
                 data["career"] = f"{p}\n{paragraphs[i+1]}"
-            elif "財富運勢" in p and i + 1 < len(paragraphs):
+            elif ("財運" in p or "財富" in p) and i + 1 < len(paragraphs):
                 data["wealth"] = f"{p}\n{paragraphs[i+1]}"
 
     return data
@@ -116,8 +111,7 @@ def wrap_text(text, font, max_width, draw):
     return lines
 
 def draw_page1_weather_clock(weather):
-    # 生成第1頁：時鐘預留框 + 日期 + 大直三日天氣
-    img = Image.new("L", (WIDTH, HEIGHT), 255)  # 255 = 純白
+    img = Image.new("L", (WIDTH, HEIGHT), 255)
     draw = ImageDraw.Draw(img)
 
     f_date = ImageFont.truetype(FONT_BOLD, 48)
@@ -130,21 +124,18 @@ def draw_page1_weather_clock(weather):
     weekdays = ["星期一", "星期二", "星期三", "星期四", "星期五", "星期六", "星期日"]
     date_str = f"{now.year} 年 {now.month} 月 {now.day} 日  {weekdays[now.weekday()]}"
 
-    # 頂部日期與地點
     draw.text((64, 60), date_str, font=f_date, fill=0)
     draw.text((64, 130), "台北市中山區・大直", font=f_loc, fill=60)
 
-    # 中上方留白給 Kobo 本機即時繪製大時鐘 (Y: 220 ~ 680)
+    # 中上方留白給 Kobo 本機即時繪製大時鐘
     draw.line([(64, 210), (WIDTH - 64, 210)], fill=180, width=2)
     draw.line([(64, 710), (WIDTH - 64, 710)], fill=0, width=4)
 
-    # 目前氣溫摘要
     curr_temp = round(weather["current"]["temperature_2m"])
     curr_desc = weather_code_to_text(weather["current"]["weather_code"])
     draw.text((64, 750), f"目前 {curr_temp}°C", font=f_temp_big, fill=0)
     draw.text((520, 785), curr_desc, font=f_date, fill=40)
 
-    # 三日預報卡片 (今天、明天、後天)
     daily = weather["daily"]
     day_labels = ["今天", "明天", "後天"]
     card_w = (WIDTH - 128 - 40) // 3
@@ -168,12 +159,10 @@ def draw_page1_weather_clock(weather):
         draw.text((x0 + 28, top_y + 205), f"{t_min}° ~ {t_max}°C", font=f_card_body, fill=0)
         draw.text((x0 + 28, top_y + 275), f"降雨機率 {rain}%", font=f_card_body, fill=60)
 
-    # 底部操作提示與最後更新時間
     draw.text((64, HEIGHT - 65), f"氣象更新：{now.strftime('%H:%M')}  ｜  輕觸螢幕查看今日獅子座運勢 →", font=f_hint, fill=90)
     img.save("page1_base.png")
 
 def draw_page2_horoscope(horo):
-    # 生成第2頁：今日獅子座運勢晨報
     img = Image.new("L", (WIDTH, HEIGHT), 255)
     draw = ImageDraw.Draw(img)
 
@@ -181,6 +170,7 @@ def draw_page2_horoscope(horo):
     f_sub = ImageFont.truetype(FONT_REGULAR, 32)
     f_quote = ImageFont.truetype(FONT_BOLD, 34)
     f_lucky = ImageFont.truetype(FONT_BOLD, 30)
+    f_sec_title = ImageFont.truetype(FONT_BOLD, 31)
     f_sec = ImageFont.truetype(FONT_REGULAR, 29)
     f_hint = ImageFont.truetype(FONT_REGULAR, 26)
 
@@ -190,36 +180,40 @@ def draw_page2_horoscope(horo):
     draw.line([(64, 185), (WIDTH - 64, 185)], fill=0, width=4)
 
     # 今日短評框
-    y = 215
+    y = 212
     quote_lines = wrap_text(f"「{horo['short_comment']}」", f_quote, WIDTH - 168, draw)
-    box_h = len(quote_lines) * 48 + 36
+    box_h = len(quote_lines) * 48 + 34
     draw.rectangle([64, y, WIDTH - 64, y + box_h], fill=240, outline=0, width=2)
-    curr_y = y + 18
+    curr_y = y + 17
     for line in quote_lines:
         draw.text((84, curr_y), line, font=f_quote, fill=0)
         curr_y += 48
 
-    # 開運四要素列
-    y = y + box_h + 28
-    lucky_str = f"幸運色：{horo['lucky_color']}  ｜  幸運數字：{horo['lucky_num']}  ｜  方位：{horo['lucky_dir']}  ｜  貴人：{horo['lucky_star']}"
-    draw.text((64, y), lucky_str, font=f_lucky, fill=0)
-    y += 55
+    # 開運四要素（2x2 雙欄排版，避免超出右邊界）
+    y = y + box_h + 26
+    col2_x = WIDTH // 2 + 20
+    draw.text((64, y), f"幸運數字：{horo['lucky_num']}", font=f_lucky, fill=0)
+    draw.text((col2_x, y), f"幸運顏色：{horo['lucky_color']}", font=f_lucky, fill=0)
+    y += 46
+    draw.text((64, y), f"開運方位：{horo['lucky_dir']}", font=f_lucky, fill=0)
+    draw.text((col2_x, y), f"今日吉時：{horo['lucky_time']}", font=f_lucky, fill=0)
+    y += 52
     draw.line([(64, y), (WIDTH - 64, y)], fill=150, width=2)
-    y += 28
+    y += 24
 
-    # 四大運勢詳解
+    # 四大運勢詳解（整體、愛情、事業、財運）
     sections = [horo["overall"], horo["love"], horo["career"], horo["wealth"]]
     for sec in sections:
         if not sec:
             continue
         lines = wrap_text(sec, f_sec, WIDTH - 128, draw)
         for idx, line in enumerate(lines):
-            if y > HEIGHT - 110:
+            if y > HEIGHT - 105:
                 break
-            font_use = f_lucky if idx == 0 else f_sec
+            font_use = f_sec_title if idx == 0 else f_sec
             draw.text((64, y), line, font=font_use, fill=0)
-            y += 42
-        y += 22
+            y += 41
+        y += 20
 
     draw.text((64, HEIGHT - 65), "← 輕觸螢幕返回時鐘與天氣看板", font=f_hint, fill=90)
     img.save("page2_horoscope.png")
