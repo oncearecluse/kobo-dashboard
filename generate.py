@@ -1,10 +1,13 @@
 import os
+import time
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 from bs4 import BeautifulSoup
 from datetime import datetime, timezone, timedelta
 from PIL import Image, ImageDraw, ImageFont
 
-# 螢幕解析度設定 (預設 Clara HD: 1072x1448; 若改用 Nia 可改為 758, 1024)
+# 螢幕解析度設定 (1072x1448 同時適用 Kindle Paperwhite 10代 與 Kobo Clara HD)
 WIDTH, HEIGHT = 1072, 1448
 
 # 台灣時區 (UTC+8)
@@ -14,6 +17,20 @@ now = datetime.now(TW_TZ)
 FONT_REGULAR = "NotoSansTC-Regular.otf"
 FONT_BOLD = "NotoSansTC-Bold.otf"
 
+def get_session():
+    session = requests.Session()
+    retry = Retry(
+        total=4,
+        backoff_factor=2,
+        status_forcelist=[429, 500, 502, 503, 504],
+    )
+    adapter = HTTPAdapter(max_retries=retry)
+    session.mount("http://", adapter)
+    session.mount("https://", adapter)
+    return session
+
+http = get_session()
+
 def ensure_fonts():
     urls = {
         FONT_REGULAR: "https://github.com/googlefonts/noto-cjk/raw/main/Sans/OTF/TraditionalChinese/NotoSansCJKtc-Regular.otf",
@@ -21,7 +38,7 @@ def ensure_fonts():
     }
     for fname, url in urls.items():
         if not os.path.exists(fname):
-            r = requests.get(url)
+            r = http.get(url, timeout=30)
             with open(fname, "wb") as f:
                 f.write(r.content)
 
@@ -34,7 +51,7 @@ def get_weather():
         "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max"
         "&timezone=Asia%2FTaipei&forecast_days=3"
     )
-    return requests.get(url, timeout=15).json()
+    return http.get(url, timeout=30).json()
 
 def weather_code_to_text(code):
     mapping = {
@@ -51,7 +68,7 @@ def get_leo_horoscope():
     # 科技紫微網 獅子座 (iAstro=4)
     url = "https://astro.click108.com.tw/daily_4.php?iAstro=4"
     headers = {"User-Agent": "Mozilla/5.0"}
-    res = requests.get(url, headers=headers, timeout=15)
+    res = http.get(url, headers=headers, timeout=30)
     res.encoding = "utf-8"
     soup = BeautifulSoup(res.text, "html.parser")
 
@@ -71,7 +88,6 @@ def get_leo_horoscope():
     if today_word:
         data["short_comment"] = today_word.get_text(strip=True)
 
-    # 依實際網頁順序擷取：幸運數字、幸運顏色、開運方位、吉時
     lucky_boxes = soup.select(".TODAY_LUCKY .LUCKY")
     if len(lucky_boxes) >= 4:
         data["lucky_num"] = lucky_boxes[0].find("h4").get_text(strip=True) if lucky_boxes[0].find("h4") else "-"
@@ -127,7 +143,7 @@ def draw_page1_weather_clock(weather):
     draw.text((64, 60), date_str, font=f_date, fill=0)
     draw.text((64, 130), "台北市中山區・大直", font=f_loc, fill=60)
 
-    # 中上方留白給 Kobo 本機即時繪製大時鐘
+    # 中上方留白給閱讀器本機即時繪製大時鐘
     draw.line([(64, 210), (WIDTH - 64, 210)], fill=180, width=2)
     draw.line([(64, 710), (WIDTH - 64, 710)], fill=0, width=4)
 
@@ -174,12 +190,10 @@ def draw_page2_horoscope(horo):
     f_sec = ImageFont.truetype(FONT_REGULAR, 29)
     f_hint = ImageFont.truetype(FONT_REGULAR, 26)
 
-    # 標題區
     draw.text((64, 55), "今日星座運勢・獅子座", font=f_title, fill=0)
     draw.text((64, 130), f"{now.year}/{now.month}/{now.day}  科技紫微網每日解析", font=f_sub, fill=80)
     draw.line([(64, 185), (WIDTH - 64, 185)], fill=0, width=4)
 
-    # 今日短評框
     y = 212
     quote_lines = wrap_text(f"「{horo['short_comment']}」", f_quote, WIDTH - 168, draw)
     box_h = len(quote_lines) * 48 + 34
@@ -189,7 +203,6 @@ def draw_page2_horoscope(horo):
         draw.text((84, curr_y), line, font=f_quote, fill=0)
         curr_y += 48
 
-    # 開運四要素（2x2 雙欄排版，避免超出右邊界）
     y = y + box_h + 26
     col2_x = WIDTH // 2 + 20
     draw.text((64, y), f"幸運數字：{horo['lucky_num']}", font=f_lucky, fill=0)
@@ -201,7 +214,6 @@ def draw_page2_horoscope(horo):
     draw.line([(64, y), (WIDTH - 64, y)], fill=150, width=2)
     y += 24
 
-    # 四大運勢詳解（整體、愛情、事業、財運）
     sections = [horo["overall"], horo["love"], horo["career"], horo["wealth"]]
     for sec in sections:
         if not sec:
